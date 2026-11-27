@@ -6,6 +6,8 @@ btopi is a lightweight desktop app for [btop](https://github.com/aristocratos/bt
 - Reorder tabs, keep background sessions connected, and reconnect after a dropped connection.
 - Use btop’s own keyboard and mouse controls, or disable input forwarding for a read-only display.
 
+![btopi showing three host tabs and a system dashboard with mock CPU, memory, network, and process data](assets/btopi-screenshot.png)
+
 ## Install
 
 Download the archive for your system from [GitHub Releases](https://github.com/schonert/btopi/releases).
