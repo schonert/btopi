@@ -227,6 +227,9 @@ impl App {
         let (cfg, warning) = config::load();
         let source = termview::install_fonts(&cc.egui_ctx, &cfg.font_path);
         set_theme(&cc.egui_ctx);
+        // ⌘+ / ⌘− / ⌘0 size the terminal font (see `shortcuts`); egui's own
+        // keyboard zoom would scale the whole window, tab bar included.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
 
         let active = cfg
             .last_selected
