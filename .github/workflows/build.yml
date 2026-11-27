@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v[0-9]*']
   workflow_dispatch:
 
 permissions:
@@ -28,14 +27,6 @@ jobs:
             platform: macos-arm64
             target: aarch64-apple-darwin
             extension: zip
-          - runner: macos-15-intel
-            platform: macos-x86_64
-            target: x86_64-apple-darwin
-            extension: zip
-          - runner: ubuntu-24.04-arm
-            platform: linux-arm64
-            target: aarch64-unknown-linux-gnu
-            extension: tar.gz
           - runner: ubuntu-24.04
             platform: linux-x86_64
             target: x86_64-unknown-linux-gnu
@@ -73,25 +64,66 @@ jobs:
           name: btopi-${{ matrix.platform }}
           path: target/packages/btopi-${{ matrix.platform }}.${{ matrix.extension }}
           if-no-files-found: error
+          overwrite: true
 
   release:
-    name: Create draft release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Publish release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: publish-release
+      queue: max
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Check Cargo version
+        id: version
+        shell: bash
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          tag="v$version"
+          release=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .draft')
+          if [[ "$release" == false ]]; then
+            echo "$tag is already published."
+            exit 0
+          fi
+          if [[ -n "$release" ]]; then
+            echo "A draft release already exists for $tag." >&2
+            exit 1
+          fi
+          # An annotated tag lists its peeled commit after the tag object.
+          tagged_commit=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n 1 | cut -f 1)
+          if [[ -n "$tagged_commit" && "$tagged_commit" != "$GITHUB_SHA" ]]; then
+            echo "$tag points to $tagged_commit. Expected $GITHUB_SHA." >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.version.outputs.tag != ''
         with:
           pattern: btopi-*
           path: packages
           merge-multiple: true
-      - name: Generate SHA-256 checksums
+      - name: Publish packages and checksums
+        if: steps.version.outputs.tag != ''
         working-directory: packages
-        run: sha256sum btopi-* > SHA256SUMS.txt
-      - name: Attach packages to a draft release
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" packages/* --verify-tag --draft --generate-notes
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          packages=(btopi-macos-arm64.zip btopi-linux-x86_64.tar.gz btopi-windows-x86_64.zip)
+          sha256sum "${packages[@]}" > SHA256SUMS.txt
+          args=(--target "$GITHUB_SHA" --generate-notes)
+          if [[ "${TAG%%+*}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$TAG" "${packages[@]}" SHA256SUMS.txt "${args[@]}"

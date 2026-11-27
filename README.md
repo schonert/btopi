@@ -12,9 +12,9 @@ Download the archive for your system from [GitHub Releases](https://github.com/s
 
 | Platform | Archive | Getting started |
 | --- | --- | --- |
-| macOS | `btopi-macos-arm64.zip` or `btopi-macos-x86_64.zip` | Choose `arm64` for Apple silicon or `x86_64` for Intel. Unzip and move `btopi.app` to Applications. |
-| Linux | `btopi-linux-arm64.tar.gz` or `btopi-linux-x86_64.tar.gz` | Extract the archive and run `./btopi` from the extracted directory. Release packages are built on Ubuntu 24.04 and require an X11 or Wayland desktop. |
-| Windows | `btopi-windows-x86_64.zip` | Extract the archive and open `btopi.exe`. Enable the [OpenSSH Client](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) for remote tabs. |
+| macOS (Apple silicon) | `btopi-macos-arm64.zip` | Unzip and move `btopi.app` to Applications. |
+| Ubuntu 24.04 (x86-64) | `btopi-linux-x86_64.tar.gz` | Extract the archive and run `./btopi` from the extracted directory. Requires an X11 or Wayland desktop. |
+| Windows (x86-64) | `btopi-windows-x86_64.zip` | Extract the archive and open `btopi.exe`. Enable the [OpenSSH Client](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) for remote tabs. |
 
 The macOS bundles are ad-hoc signed and distributed without Apple notarization. Windows executables are distributed without an Authenticode signature. Your operating system may show a security prompt on first launch. Releases include `SHA256SUMS.txt` for download verification.
 
@@ -101,7 +101,7 @@ cargo build --locked --release
 cargo test --locked
 ```
 
-The executable is in `target/release/`. On macOS, `./make-app.sh` builds `target/btopi.app`. To produce a release archive, run `python3 packaging/package.py <rust-target>` with Python 3.8 or newer (`py -3` on Windows). Pass `--skip-build` to package an executable already built with `cargo build --release --target <rust-target>`. The targets and package names are listed in the [build workflow](.github/workflows/build.yml). Archives go to `target/packages/`.
+The executable is in `target/release/`. On macOS, `./make-app.sh` builds `target/btopi.app`. To produce a release archive, run `python3 packaging/package.py <rust-target>` with Python 3.8 or newer (`py -3` on Windows). Pass `--skip-build` to package an executable already built with `cargo build --release --target <rust-target>`. Run the packaging script with `--help` to see the available targets. Archives go to `target/packages/`.
 
 ## Contributing and releases
 
@@ -114,7 +114,7 @@ cargo install --locked cargo-about --version 0.9.3 --features cli
 cargo about generate --locked --fail --output-file THIRD-PARTY-LICENSES.txt packaging/licenses.hbs
 ```
 
-The [build workflow](.github/workflows/build.yml) tests and packages all five targets. To prepare a GitHub release, push a `v` tag matching the version in `Cargo.toml`, such as `v0.1.0`. After all builds pass, the workflow creates a draft release with the archives and their SHA-256 checksums.
+The [build workflow](.github/workflows/build.yml) tests and packages the three download targets. After all three builds pass on a push to `main`, GitHub Actions reads the version from `Cargo.toml`, tags the built commit (for example, `v0.1.0`), and publishes the archives and their SHA-256 checksums. Each version is published once. Pushes with the same version still run the builds. Bump `version` in `Cargo.toml` and update `Cargo.lock` when preparing the next release.
 
 ## License and disclaimer
 

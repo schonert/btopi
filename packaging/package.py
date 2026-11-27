@@ -34,10 +34,6 @@ def main():
     metadata = json.loads(subprocess.check_output([
         "cargo", "metadata", "--locked", "--no-deps", "--format-version", "1",
     ]))
-    version = metadata["packages"][0]["version"]
-    if os.environ.get("GITHUB_REF_TYPE") == "tag" and os.environ.get("GITHUB_REF_NAME") != f"v{version}":
-        raise SystemExit(f"Release tag must match Cargo.toml (expected v{version}).")
-
     target_dir = Path(metadata["target_directory"])
     output = target_dir / "packages"
     output.mkdir(parents=True, exist_ok=True)
