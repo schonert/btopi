@@ -18,7 +18,17 @@ Download the archive for your system from [GitHub Releases](https://github.com/s
 | Ubuntu 24.04 (x86-64) | `btopi-linux-x86_64.tar.gz` | Extract the archive and run `./btopi` from the extracted directory. Requires an X11 or Wayland desktop. |
 | Windows (x86-64) | `btopi-windows-x86_64.zip` | Extract the archive and open `btopi.exe`. Enable the [OpenSSH Client](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) for remote tabs. |
 
-The macOS bundles are ad-hoc signed and distributed without Apple notarization. Windows executables are distributed without an Authenticode signature. Your operating system may show a security prompt on first launch. Releases include `SHA256SUMS.txt` for download verification.
+Releases include `SHA256SUMS.txt` for download verification. Windows executables are distributed without an Authenticode signature, so Windows may show a security prompt on first launch.
+
+### macOS first launch
+
+The macOS bundle is signed ad hoc. Gatekeeper may show **“btopi” Not Opened** because the release lacks Apple notarization.
+
+1. Download the ZIP from the project’s GitHub release. Run `shasum -a 256 btopi-macos-arm64.zip` from the download folder and compare the result with the `btopi-macos-arm64.zip` entry in `SHA256SUMS.txt` from that same release.
+2. Unzip the archive, move `btopi.app` to Applications, and open it. If Gatekeeper blocks it, click **Done**.
+3. Go to **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** for btopi. Confirm when prompted. If the button has disappeared, try opening btopi again to bring it back. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+### Linux desktop launcher
 
 On Linux, you can add btopi to your desktop applications menu from the extracted directory. Ensure `~/.local/bin` is on your desktop session’s `PATH`.
 
