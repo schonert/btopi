@@ -1,0 +1,15 @@
+btopi third-party license notices
+
+This file covers the Rust dependencies and bundled fonts used in the macOS,
+Linux, and Windows distributions. The btopi license is in LICENSE.
+The listed crates.io pages provide the source for each dependency.
+{{#each licenses}}
+
+================================================================================
+{{name}} ({{id}})
+{{#each used_by}}
+  {{crate.name}} {{crate.version}} (https://crates.io/crates/{{crate.name}}/{{crate.version}})
+{{/each}}
+--------------------------------------------------------------------------------
+{{{text}}}
+{{/each}}

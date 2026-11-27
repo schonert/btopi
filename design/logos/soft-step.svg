@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="12 0 96 96">
+  <title>btopi - Soft Step Bi</title>
+  <path fill="currentColor" fill-rule="evenodd" d="
+    M24 8 H58 Q65 8 65 15 V18 Q65 21 68 21 H69 Q75 21 75 27
+    V37 Q75 43 69 43 H68 Q65 43 65 46 V48 Q65 51 68 51 H71
+    Q77 51 77 57 V69 Q77 75 71 75 H70 Q67 75 67 78 V81 Q67 88 60 88
+    H24 Q19 88 19 83 V13 Q19 8 24 8 Z
+    M38 24 Q36 24 36 26 V38 Q36 40 38 40 H55 Q57 40 57 38
+    V26 Q57 24 55 24 Z
+    M38 55 Q36 55 36 57 V70 Q36 72 38 72 H57 Q59 72 59 70
+    V57 Q59 55 57 55 Z"/>
+  <g fill="currentColor">
+    <rect x="85" y="8" width="16" height="16" rx="4"/>
+    <rect x="85" y="33" width="16" height="55" rx="4"/>
+  </g>
+</svg>

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=btopi
+Comment=Monitor local and remote machines with btop
+Exec=btopi
+Icon=btopi
+Terminal=false
+Categories=System;Monitor;

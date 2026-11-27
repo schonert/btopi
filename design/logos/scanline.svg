@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <title>btopi - Scanline</title>
+  <g fill="currentColor">
+    <path d="M20 9 H54 C66 9 73 14 76 22 H20 Q17 22 17 19 V12 Q17 9 20 9Z"/>
+    <rect x="17" y="26" width="16" height="13" rx="3"/>
+    <path d="M60 26 H77 C79 31 78 35 75 39 H60 Q57 39 57 36 V29 Q57 26 60 26Z"/>
+    <path d="M20 43 H69 L75 49 L69 56 H20 Q17 56 17 53 V46 Q17 43 20 43Z"/>
+    <rect x="17" y="60" width="16" height="13" rx="3"/>
+    <path d="M62 60 H77 C80 64 80 69 78 73 H62 Q59 73 59 70 V63 Q59 60 62 60Z"/>
+    <path d="M20 77 H76 C72 84 64 88 54 88 H20 Q17 88 17 85 V80 Q17 77 20 77Z"/>
+  </g>
+</svg>

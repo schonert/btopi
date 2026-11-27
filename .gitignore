@@ -1,0 +1,6 @@
+/target
+.DS_Store
+/hosts.toml
+/hosts.toml.*
+/.env
+/.env.*
