@@ -1,9 +1,24 @@
 name: Build
 
 on:
+  # Only files that go into the build or the packages. The release version
+  # lives in Cargo.toml, so a version bump always triggers a build.
   pull_request:
+    paths: &build-paths
+      - .github/workflows/build.yml
+      - src/**
+      - build.rs
+      - Cargo.toml
+      - Cargo.lock
+      - assets/icons/**
+      - assets/btopi-dmg-background.png
+      - packaging/**
+      - make-app.sh
+      - LICENSE
+      - THIRD-PARTY-LICENSES.txt
   push:
     branches: [main]
+    paths: *build-paths
   workflow_dispatch:
 
 permissions:
