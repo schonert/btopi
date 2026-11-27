@@ -411,3 +411,95 @@ pub fn draw(ui: &mut Ui, screen: &vt100::Screen, cell: Vec2, st: &TermStyle) -> 
 
     response
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::num::NonZeroU16;
+
+    const STYLE: TermStyle = TermStyle {
+        fg: Color32::from_rgb(200, 200, 200),
+        bg: Color32::from_rgb(10, 10, 10),
+        font_size: 13.0,
+    };
+
+    /// The colours of the first cell after printing `text`.
+    fn first_cell_colors(text: &str) -> (Color32, Color32) {
+        let n = |v| NonZeroU16::new(v).unwrap();
+        let mut parser = vt100::Parser::new(n(2), n(10), 0);
+        parser.process(text.as_bytes());
+        cell_colors(parser.screen().cell(0, 0).unwrap(), &STYLE)
+    }
+
+    #[test]
+    fn braille_cells_carry_their_dots_in_the_low_byte() {
+        assert_eq!(braille_dots('\u{2800}'), Some(0));
+        assert_eq!(braille_dots('\u{2801}'), Some(1));
+        assert_eq!(braille_dots('\u{28FF}'), Some(0xFF));
+        assert_eq!(braille_dots('\u{27FF}'), None);
+        assert_eq!(braille_dots('\u{2900}'), None);
+        assert_eq!(braille_dots('a'), None);
+    }
+
+    #[test]
+    fn box_drawing_blocks_and_braille_are_graphic() {
+        for c in ['─', '│', '┼', '█', '▁', '■', '⣿'] {
+            assert!(is_graphic(c), "{c}");
+        }
+        for c in ['a', '%', '\u{24FF}', '\u{2600}'] {
+            assert!(!is_graphic(c), "{c}");
+        }
+    }
+
+    #[test]
+    fn the_256_colour_palette_has_its_cube_and_grey_ramp() {
+        for i in 0..16 {
+            assert_eq!(indexed(i), ANSI16[usize::from(i)]);
+        }
+        assert_eq!(indexed(16), Color32::from_rgb(0, 0, 0));
+        assert_eq!(indexed(196), Color32::from_rgb(255, 0, 0));
+        assert_eq!(indexed(21), Color32::from_rgb(0, 0, 255));
+        assert_eq!(indexed(67), Color32::from_rgb(95, 135, 175));
+        assert_eq!(indexed(231), Color32::from_rgb(255, 255, 255));
+        assert_eq!(indexed(232), Color32::from_gray(8));
+        assert_eq!(indexed(255), Color32::from_gray(238));
+    }
+
+    #[test]
+    fn bold_brightens_only_the_first_eight_colours() {
+        let d = Color32::RED;
+        assert_eq!(resolve(vt100::Color::Default, d, true), d);
+        assert_eq!(resolve(vt100::Color::Idx(1), d, true), ANSI16[9]);
+        assert_eq!(resolve(vt100::Color::Idx(1), d, false), ANSI16[1]);
+        assert_eq!(resolve(vt100::Color::Idx(9), d, true), ANSI16[9]);
+        assert_eq!(resolve(vt100::Color::Idx(100), d, true), indexed(100));
+        assert_eq!(
+            resolve(vt100::Color::Rgb(1, 2, 3), d, true),
+            Color32::from_rgb(1, 2, 3)
+        );
+    }
+
+    #[test]
+    fn plain_cells_use_the_default_colours() {
+        assert_eq!(first_cell_colors("x"), (STYLE.fg, STYLE.bg));
+    }
+
+    #[test]
+    fn inverse_cells_swap_foreground_and_background() {
+        assert_eq!(first_cell_colors("\x1b[7mx"), (STYLE.bg, STYLE.fg));
+        assert_eq!(first_cell_colors("\x1b[7;31;44mx"), (ANSI16[4], ANSI16[1]));
+    }
+
+    #[test]
+    fn bold_brightens_the_foreground_but_not_the_background() {
+        assert_eq!(first_cell_colors("\x1b[1;31;41mx"), (ANSI16[9], ANSI16[1]));
+    }
+
+    #[test]
+    fn dim_cells_darken_the_foreground() {
+        assert_eq!(
+            first_cell_colors("\x1b[2;38;2;100;200;50mx"),
+            (Color32::from_rgb(60, 120, 30), STYLE.bg)
+        );
+    }
+}

@@ -158,11 +158,11 @@ impl Form {
                 return None;
             }
             h.port = match parse_opt::<u16>(&self.port) {
-                Ok(v) => v,
-                Err(()) => {
+                Ok(Some(0)) | Err(()) => {
                     self.error = "Port must be a number between 1 and 65535.".into();
                     return None;
                 }
+                Ok(v) => v,
             };
         }
         h.preset = match parse_opt::<u8>(&self.preset) {
@@ -1781,7 +1781,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{reorder_index, step_index};
+    use super::{Duration, Form, Host, parse_opt, reorder_index, short_duration, step_index};
 
     /// Three tabs of unequal width, laid out left to right.
     const SLOTS: [(u64, f32); 3] = [(1, 50.0), (2, 160.0), (3, 240.0)];
@@ -1819,5 +1819,133 @@ mod tests {
         // middle: the same drag position must not push it on again.
         let moved = [(2, 40.0), (1, 150.0), (3, 240.0)];
         assert_eq!(reorder_index(1, 150.0, &moved), 1);
+    }
+
+    fn remote_form(target: &str) -> Form {
+        Form {
+            host: Host {
+                target: target.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    /// The error a form gives with one of its number fields set.
+    fn error_for(set: impl FnOnce(&mut Form)) -> String {
+        let mut form = remote_form("box");
+        set(&mut form);
+        assert!(form.collect().is_none());
+        form.error
+    }
+
+    #[test]
+    fn number_fields_may_be_blank_or_padded() {
+        assert_eq!(parse_opt::<u16>(""), Ok(None));
+        assert_eq!(parse_opt::<u16>("   "), Ok(None));
+        assert_eq!(parse_opt::<u16>(" 42 "), Ok(Some(42)));
+        assert_eq!(parse_opt::<u16>("4 2"), Err(()));
+        assert_eq!(parse_opt::<u16>("-1"), Err(()));
+    }
+
+    #[test]
+    fn a_remote_connection_needs_a_target() {
+        let mut form = remote_form("   ");
+        assert!(form.collect().is_none());
+        assert!(form.error.contains("required"), "{}", form.error);
+    }
+
+    #[test]
+    fn a_complete_form_gives_a_trimmed_host() {
+        let mut form = remote_form("  box  ");
+        form.host.label = "  Box  ".into();
+        form.port = " 2222 ".into();
+        form.preset = "9".into();
+        form.update_ms = "500".into();
+        let host = form.collect().unwrap();
+        assert_eq!(host.target, "box");
+        assert_eq!(host.label, "Box");
+        assert_eq!(host.port, Some(2222));
+        assert_eq!(host.preset, Some(9));
+        assert_eq!(host.update_ms, Some(500));
+        assert_eq!(form.error, "");
+    }
+
+    #[test]
+    fn ports_must_be_between_1_and_65535() {
+        for port in ["0", "65536", "ssh", "-22"] {
+            let error = error_for(|f| f.port = port.into());
+            assert!(error.starts_with("Port"), "{port}: {error}");
+        }
+        let mut form = remote_form("box");
+        form.port = "65535".into();
+        assert_eq!(form.collect().unwrap().port, Some(65535));
+    }
+
+    #[test]
+    fn presets_must_be_between_0_and_9() {
+        for preset in ["10", "x", "-1"] {
+            let error = error_for(|f| f.preset = preset.into());
+            assert!(error.starts_with("Preset"), "{preset}: {error}");
+        }
+        let mut form = remote_form("box");
+        form.preset = "0".into();
+        assert_eq!(form.collect().unwrap().preset, Some(0));
+    }
+
+    #[test]
+    fn update_rates_must_be_whole_milliseconds() {
+        for rate in ["fast", "1.5", "-100"] {
+            let error = error_for(|f| f.update_ms = rate.into());
+            assert!(error.starts_with("Update rate"), "{rate}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_blank_btop_command_is_saved_as_btop() {
+        let mut form = remote_form("box");
+        form.host.btop_command = "  ".into();
+        assert_eq!(form.collect().unwrap().btop_command, "btop");
+    }
+
+    #[test]
+    fn local_connections_drop_the_ssh_fields() {
+        let mut form = Form {
+            host: Host {
+                local: true,
+                label: "Mine".into(),
+                target: "box".into(),
+                user: "deploy".into(),
+                identity_file: "~/.ssh/id".into(),
+                jump_host: "bastion".into(),
+                extra_ssh_args: "-v".into(),
+                btop_command: "btop --utf-force".into(),
+                ..Default::default()
+            },
+            // Not validated for a local tab, so a stale value is harmless.
+            port: "nonsense".into(),
+            ..Default::default()
+        };
+        let host = form.collect().unwrap();
+        assert_eq!(
+            host,
+            Host {
+                local: true,
+                btop_command: "btop --utf-force".into(),
+                ..Default::default()
+            }
+        );
+    }
+
+    #[test]
+    fn uptime_is_shown_in_its_two_largest_units() {
+        let at = |secs| short_duration(Duration::from_secs(secs));
+        assert_eq!(at(0), "0s");
+        assert_eq!(at(59), "59s");
+        assert_eq!(at(60), "1m 0s");
+        assert_eq!(at(3599), "59m 59s");
+        assert_eq!(at(3600), "1h 0m");
+        assert_eq!(at(3725), "1h 2m");
+        assert_eq!(at(90_000), "25h 0m");
     }
 }

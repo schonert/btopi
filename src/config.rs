@@ -290,11 +290,14 @@ pub fn config_path() -> PathBuf {
 /// Loads the config. Returns a warning instead of failing, so a broken file
 /// never stops the app from starting (it is moved aside, not overwritten).
 pub fn load() -> (Config, Option<String>) {
-    let path = config_path();
+    load_from(&config_path())
+}
+
+fn load_from(path: &Path) -> (Config, Option<String>) {
     if !path.exists() {
         return (Config::default(), None);
     }
-    match std::fs::read_to_string(&path) {
+    match std::fs::read_to_string(path) {
         Err(e) => (
             Config::default(),
             Some(format!("Could not read {}: {e}", path.display())),
@@ -306,7 +309,7 @@ pub fn load() -> (Config, Option<String>) {
             }
             Err(e) => {
                 let backup = path.with_extension("toml.broken");
-                let moved = std::fs::rename(&path, &backup).is_ok();
+                let moved = std::fs::rename(path, &backup).is_ok();
                 let where_ = if moved {
                     format!(" It was moved to {}.", backup.display())
                 } else {
@@ -324,11 +327,14 @@ pub fn load() -> (Config, Option<String>) {
 pub fn save(cfg: &Config) -> Result<()> {
     let dir = config_dir();
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let path = config_path();
+    save_to(cfg, &config_path())
+}
+
+fn save_to(cfg: &Config, path: &Path) -> Result<()> {
     let tmp = path.with_extension("toml.tmp");
     let text = toml::to_string_pretty(cfg).context("serializing config")?;
     std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).with_context(|| format!("replacing {}", path.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
     Ok(())
 }
 
@@ -380,47 +386,6 @@ pub fn expand_tilde(s: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Host;
-
-    #[test]
-    fn ssh_keeps_the_destination_and_remote_arguments_separate() {
-        let host = Host {
-            target: "server.example.com".into(),
-            btop_command: "'/opt/btop tools/btop' --config '/tmp/custom config.conf'".into(),
-            login_shell: false,
-            ..Default::default()
-        };
-        let args = host.ssh_args();
-        let delimiter = args.iter().position(|arg| arg == "--").unwrap();
-        assert_eq!(args[delimiter + 1], "server.example.com");
-        assert_eq!(
-            shell_words::split(&args[delimiter + 2..].join(" ")).unwrap(),
-            [
-                "/opt/btop tools/btop",
-                "--config",
-                "/tmp/custom config.conf",
-                "--force-utf"
-            ],
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_local_commands_run_without_a_login_shell() {
-        let host = Host {
-            local: true,
-            btop_command: "wsl.exe --exec btop".into(),
-            ..Default::default()
-        };
-        assert_eq!(
-            host.local_argv(),
-            ["wsl.exe", "--exec", "btop", "--force-utf"]
-        );
-    }
-}
-
 // ---------------------------------------------------------------- ssh config
 
 #[derive(Clone, Debug)]
@@ -451,12 +416,16 @@ impl SshHostEntry {
 pub fn read_ssh_config() -> Vec<SshHostEntry> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    read_ssh_file(&home_dir().join(".ssh/config"), &mut out, &mut seen, 0);
+    let ssh_dir = home_dir().join(".ssh");
+    read_ssh_file(&ssh_dir.join("config"), &ssh_dir, &mut out, &mut seen, 0);
     out
 }
 
+/// `ssh_dir` is where relative `Include` paths start, as ssh resolves them
+/// for the user's own config.
 fn read_ssh_file(
     path: &Path,
+    ssh_dir: &Path,
     out: &mut Vec<SshHostEntry>,
     seen: &mut HashSet<String>,
     depth: usize,
@@ -525,20 +494,629 @@ fn read_ssh_file(
                     let full = if Path::new(&expanded).is_absolute() {
                         expanded
                     } else {
-                        home_dir()
-                            .join(".ssh")
-                            .join(&expanded)
-                            .to_string_lossy()
-                            .into_owned()
+                        ssh_dir.join(&expanded).to_string_lossy().into_owned()
                     };
                     if let Ok(paths) = glob::glob(&full) {
                         for p in paths.flatten() {
-                            read_ssh_file(&p, out, seen, depth + 1);
+                            read_ssh_file(&p, ssh_dir, out, seen, depth + 1);
                         }
                     }
                 }
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scratch directory under the system temp dir, removed when dropped.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("btopi-test-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn write(&self, rel: &str, text: &str) -> PathBuf {
+            let path = self.0.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn remote(target: &str) -> Host {
+        Host {
+            target: target.into(),
+            ..Default::default()
+        }
+    }
+
+    /// btop's argv on its own: a local host without the login shell skips
+    /// all wrapping on every platform.
+    fn btop_argv(host: &Host) -> Vec<String> {
+        Host {
+            local: true,
+            login_shell: false,
+            ..host.clone()
+        }
+        .local_argv()
+    }
+
+    /// What a POSIX shell on the remote does with the words ssh sends: they
+    /// are joined with spaces and split again.
+    fn remote_words(host: &Host) -> Vec<String> {
+        shell_words::split(&host.remote_command().join(" ")).unwrap()
+    }
+
+    // ------------------------------------------------------------ ssh argv
+
+    #[test]
+    fn ssh_options_start_with_the_fixed_keepalive_settings() {
+        assert_eq!(
+            remote("box").ssh_options(),
+            [
+                "-tt",
+                "-o",
+                "ConnectTimeout=10",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "ServerAliveCountMax=3",
+            ]
+        );
+    }
+
+    #[test]
+    fn ssh_options_add_port_identity_jump_host_and_extra_arguments_in_order() {
+        let host = Host {
+            port: Some(2222),
+            identity_file: "  /keys/my key  ".into(),
+            jump_host: " bastion ".into(),
+            extra_ssh_args: "-o 'ProxyCommand=nc %h %p' -v".into(),
+            ..remote("box")
+        };
+        let opts = host.ssh_options();
+        assert_eq!(
+            opts[7..],
+            [
+                "-p",
+                "2222",
+                "-i",
+                "/keys/my key",
+                "-J",
+                "bastion",
+                "-o",
+                "ProxyCommand=nc %h %p",
+                "-v",
+            ]
+        );
+    }
+
+    #[test]
+    fn identity_files_under_home_are_expanded() {
+        let host = Host {
+            identity_file: "~/.ssh/id_work".into(),
+            ..remote("box")
+        };
+        let expected = home_dir()
+            .join(".ssh/id_work")
+            .to_string_lossy()
+            .into_owned();
+        let opts = host.ssh_options();
+        let i = opts.iter().position(|a| a == "-i").unwrap();
+        assert_eq!(opts[i + 1], expected);
+    }
+
+    #[test]
+    fn extra_ssh_arguments_with_an_unmatched_quote_are_left_out() {
+        let host = Host {
+            extra_ssh_args: "-o 'Broken".into(),
+            ..remote("box")
+        };
+        assert_eq!(host.ssh_options().len(), 7);
+    }
+
+    #[test]
+    fn the_ssh_target_adds_a_user_when_one_is_set() {
+        assert_eq!(remote(" box ").ssh_target(), "box");
+        let host = Host {
+            user: " deploy ".into(),
+            ..remote(" box ")
+        };
+        assert_eq!(host.ssh_target(), "deploy@box");
+        assert_eq!(host.location(), "deploy@box");
+    }
+
+    #[test]
+    fn ssh_keeps_the_destination_and_remote_arguments_separate() {
+        let host = Host {
+            btop_command: "'/opt/btop tools/btop' --config '/tmp/custom config.conf'".into(),
+            login_shell: false,
+            ..remote("server.example.com")
+        };
+        let args = host.ssh_args();
+        let delimiter = args.iter().position(|arg| arg == "--").unwrap();
+        assert_eq!(args[..delimiter], host.ssh_options()[..]);
+        assert_eq!(args[delimiter + 1], "server.example.com");
+        assert_eq!(
+            shell_words::split(&args[delimiter + 2..].join(" ")).unwrap(),
+            [
+                "/opt/btop tools/btop",
+                "--config",
+                "/tmp/custom config.conf",
+                "--force-utf"
+            ],
+        );
+    }
+
+    #[test]
+    fn a_target_that_looks_like_an_option_stays_after_the_delimiter() {
+        let args = remote("-oProxyCommand=evil").ssh_args();
+        let delimiter = args.iter().position(|arg| arg == "--").unwrap();
+        assert_eq!(args[delimiter + 1], "-oProxyCommand=evil");
+        assert!(!args[..delimiter].iter().any(|a| a.contains("evil")));
+    }
+
+    // ----------------------------------------------------------- btop argv
+
+    #[test]
+    fn btop_flags_follow_the_command_in_a_fixed_order() {
+        let host = Host {
+            btop_command: "btop".into(),
+            force_utf: true,
+            tty_mode: true,
+            low_color: true,
+            preset: Some(3),
+            update_ms: Some(500),
+            ..Default::default()
+        };
+        assert_eq!(
+            btop_argv(&host),
+            [
+                "btop",
+                "--force-utf",
+                "--tty",
+                "--low-color",
+                "--preset",
+                "3",
+                "--update",
+                "500"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_blank_btop_command_falls_back_to_btop() {
+        for command in ["", "   ", "''"] {
+            let host = Host {
+                btop_command: command.into(),
+                force_utf: false,
+                ..Default::default()
+            };
+            assert_eq!(btop_argv(&host), ["btop"], "for {command:?}");
+        }
+    }
+
+    #[test]
+    fn a_btop_command_with_an_unmatched_quote_is_kept_whole() {
+        let host = Host {
+            btop_command: " btop 'oops ".into(),
+            force_utf: false,
+            ..Default::default()
+        };
+        assert_eq!(btop_argv(&host), ["btop 'oops"]);
+    }
+
+    // ------------------------------------------------------ remote command
+
+    #[test]
+    fn remote_arguments_reach_btop_unchanged_without_a_login_shell() {
+        let host = Host {
+            btop_command: "btop --config 'a; rm -rf ~' '$HOME/x' \"it's\"".into(),
+            login_shell: false,
+            force_utf: false,
+            ..remote("box")
+        };
+        assert_eq!(
+            remote_words(&host),
+            ["btop", "--config", "a; rm -rf ~", "$HOME/x", "it's"]
+        );
+    }
+
+    #[test]
+    fn the_login_shell_receives_btop_as_one_quoted_command() {
+        let host = Host {
+            btop_command: "'/opt/my btop/btop' --config 'a; rm -rf ~' '$HOME/x'".into(),
+            login_shell: true,
+            force_utf: false,
+            ..remote("box")
+        };
+        let words = remote_words(&host);
+        assert_eq!(words[..3], ["exec", "${SHELL:-/bin/sh}", "-lc"]);
+        assert_eq!(words.len(), 4);
+        // The login shell then splits the inner command once more.
+        assert_eq!(
+            shell_words::split(&words[3]).unwrap(),
+            ["/opt/my btop/btop", "--config", "a; rm -rf ~", "$HOME/x"]
+        );
+    }
+
+    #[test]
+    fn the_shell_variable_is_left_for_the_remote_to_expand() {
+        let host = Host {
+            login_shell: true,
+            ..remote("box")
+        };
+        assert_eq!(host.remote_command()[1], "\"${SHELL:-/bin/sh}\"");
+    }
+
+    // -------------------------------------------------------- local command
+
+    #[cfg(not(windows))]
+    #[test]
+    fn local_tabs_start_btop_through_the_users_login_shell() {
+        let host = Host {
+            local: true,
+            btop_command: "'/opt/my btop/btop' -p 1".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            host.local_argv(),
+            [
+                user_shell(),
+                "-lc".into(),
+                "'/opt/my btop/btop' -p 1 --force-utf".into()
+            ]
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_local_commands_run_without_a_login_shell() {
+        let host = Host {
+            local: true,
+            btop_command: "wsl.exe --exec btop".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            host.local_argv(),
+            ["wsl.exe", "--exec", "btop", "--force-utf"]
+        );
+    }
+
+    // ------------------------------------------------------------- preview
+
+    #[test]
+    fn the_remote_preview_reads_back_as_the_ssh_command_line() {
+        let host = Host {
+            user: "deploy".into(),
+            identity_file: "/keys/my key".into(),
+            btop_command: "btop --config 'my conf'".into(),
+            login_shell: false,
+            ..remote("box")
+        };
+        let preview = host.command_preview();
+        assert!(preview.starts_with("ssh -tt "), "{preview}");
+        let mut expected = vec!["ssh".to_owned()];
+        expected.extend(host.ssh_options());
+        expected.push("--".into());
+        expected.push("deploy@box".into());
+        expected.extend(["btop", "--config", "my conf", "--force-utf"].map(String::from));
+        assert_eq!(shell_words::split(&preview).unwrap(), expected);
+    }
+
+    #[test]
+    fn the_local_preview_is_the_command_without_ssh() {
+        let host = Host {
+            local: true,
+            login_shell: false,
+            btop_command: "btop".into(),
+            tty_mode: true,
+            ..Default::default()
+        };
+        assert_eq!(host.command_preview(), "btop --force-utf --tty");
+    }
+
+    #[test]
+    fn tabs_are_named_after_the_label_then_the_target() {
+        let mut host = Host {
+            label: "  Web  ".into(),
+            ..remote(" web1.example.com ")
+        };
+        assert_eq!(host.display(), "Web");
+        host.label = "   ".into();
+        assert_eq!(host.display(), "web1.example.com");
+        host.local = true;
+        assert_eq!(host.display(), machine_name());
+        assert_eq!(host.location(), machine_name());
+    }
+
+    // -------------------------------------------------------------- config
+
+    #[test]
+    fn ids_are_handed_out_in_order_and_never_zero() {
+        let mut cfg = Config {
+            next_id: 0,
+            ..Default::default()
+        };
+        assert_eq!(cfg.take_id(), 1);
+        assert_eq!(cfg.take_id(), 2);
+        assert_eq!(cfg.next_id, 3);
+    }
+
+    #[test]
+    fn normalizing_keeps_new_ids_clear_of_existing_hosts() {
+        let mut cfg = Config {
+            next_id: 2,
+            hosts: vec![
+                Host {
+                    id: 7,
+                    ..remote("a")
+                },
+                Host {
+                    id: 3,
+                    ..remote("b")
+                },
+            ],
+            ..Default::default()
+        };
+        cfg.normalize();
+        assert_eq!(cfg.next_id, 8);
+        assert_eq!(cfg.host(3).unwrap().target, "b");
+        assert!(cfg.host(4).is_none());
+    }
+
+    #[test]
+    fn normalizing_clamps_the_font_size() {
+        for (given, kept) in [(1.0, 7.0), (13.0, 13.0), (100.0, 40.0)] {
+            let mut cfg = Config {
+                font_size: given,
+                ..Default::default()
+            };
+            cfg.normalize();
+            assert_eq!(cfg.font_size, kept);
+        }
+    }
+
+    #[test]
+    fn a_saved_config_loads_back_the_same() {
+        let dir = TempDir::new("round-trip");
+        let path = dir.0.join("hosts.toml");
+        let cfg = Config {
+            next_id: 3,
+            font_path: "/fonts/Mono.ttf".into(),
+            font_size: 15.0,
+            auto_reconnect: false,
+            keep_warm: false,
+            forward_input: false,
+            last_selected: Some(2),
+            hosts: vec![
+                Host {
+                    id: 1,
+                    label: "Web".into(),
+                    user: "deploy".into(),
+                    port: Some(2222),
+                    preset: Some(4),
+                    update_ms: Some(1000),
+                    extra_ssh_args: "-o 'A=b c'".into(),
+                    ..remote("web1")
+                },
+                Host {
+                    id: 2,
+                    local: true,
+                    login_shell: false,
+                    ..Default::default()
+                },
+            ],
+        };
+        save_to(&cfg, &path).unwrap();
+        assert!(!path.with_extension("toml.tmp").exists());
+
+        let (loaded, warning) = load_from(&path);
+        assert_eq!(warning, None);
+        assert_eq!(loaded.hosts, cfg.hosts);
+        assert_eq!(loaded.next_id, 3);
+        assert_eq!(loaded.font_path, cfg.font_path);
+        assert_eq!(loaded.font_size, 15.0);
+        assert!(!loaded.auto_reconnect && !loaded.keep_warm && !loaded.forward_input);
+        assert_eq!(loaded.last_selected, Some(2));
+    }
+
+    #[test]
+    fn unset_optional_fields_are_left_out_of_the_file() {
+        let dir = TempDir::new("optional-fields");
+        let path = dir.0.join("hosts.toml");
+        let cfg = Config {
+            hosts: vec![Host {
+                id: 1,
+                ..remote("box")
+            }],
+            ..Default::default()
+        };
+        save_to(&cfg, &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for key in ["last_selected", "port", "preset", "update_ms"] {
+            assert!(!text.contains(key), "{key} in:\n{text}");
+        }
+    }
+
+    #[test]
+    fn saving_replaces_the_previous_file() {
+        let dir = TempDir::new("replace");
+        let path = dir.write("hosts.toml", "font_size = 20.0\n");
+        save_to(&Config::default(), &path).unwrap();
+        assert_eq!(load_from(&path).0.font_size, 13.0);
+    }
+
+    #[test]
+    fn an_older_file_gets_defaults_for_missing_fields() {
+        let dir = TempDir::new("older-file");
+        let path = dir.write("hosts.toml", "[[hosts]]\nid = 3\ntarget = \"box\"\n");
+        let (cfg, warning) = load_from(&path);
+        assert_eq!(warning, None);
+        assert_eq!(cfg.next_id, 4);
+        assert_eq!(cfg.font_size, 13.0);
+        assert!(cfg.auto_reconnect && cfg.keep_warm && cfg.forward_input);
+        assert_eq!(
+            cfg.hosts,
+            [Host {
+                id: 3,
+                ..remote("box")
+            }]
+        );
+    }
+
+    #[test]
+    fn a_missing_file_gives_the_defaults_quietly() {
+        let dir = TempDir::new("missing-file");
+        let (cfg, warning) = load_from(&dir.0.join("hosts.toml"));
+        assert_eq!(warning, None);
+        assert!(cfg.hosts.is_empty());
+        assert_eq!(cfg.next_id, 1);
+    }
+
+    #[test]
+    fn a_broken_file_is_moved_aside_not_overwritten() {
+        let dir = TempDir::new("broken-file");
+        let broken = "next_id = = 3\n";
+        let path = dir.write("hosts.toml", broken);
+        let (cfg, warning) = load_from(&path);
+        let warning = warning.unwrap();
+        assert!(warning.contains("could not be parsed"), "{warning}");
+        assert!(warning.contains("hosts.toml.broken"), "{warning}");
+        assert!(cfg.hosts.is_empty());
+        assert!(!path.exists());
+        assert_eq!(
+            std::fs::read_to_string(path.with_extension("toml.broken")).unwrap(),
+            broken
+        );
+    }
+
+    // ---------------------------------------------------------- ssh config
+
+    fn parse(dir: &TempDir, config: &str) -> Vec<SshHostEntry> {
+        let path = dir.write("config", config);
+        let mut out = Vec::new();
+        read_ssh_file(&path, &dir.0, &mut out, &mut HashSet::new(), 0);
+        out
+    }
+
+    fn aliases(entries: &[SshHostEntry]) -> Vec<&str> {
+        entries.iter().map(|e| e.alias.as_str()).collect()
+    }
+
+    #[test]
+    fn ssh_hosts_pick_up_their_hostname_user_and_port() {
+        let dir = TempDir::new("ssh-basic");
+        let entries = parse(
+            &dir,
+            "# work\n\nHost web\n    HostName web1.example.com\n    User deploy\n    Port 2222\n",
+        );
+        assert_eq!(aliases(&entries), ["web"]);
+        let web = &entries[0];
+        assert_eq!(web.hostname, "web1.example.com");
+        assert_eq!(web.user, "deploy");
+        assert_eq!(web.port, Some(2222));
+        assert_eq!(web.detail(), "web1.example.com, user deploy, port 2222");
+    }
+
+    #[test]
+    fn ssh_keys_ignore_case_and_accept_equals_signs() {
+        let dir = TempDir::new("ssh-syntax");
+        let entries = parse(&dir, "HOST=db\nhostname = db.internal\nUSER=root\n");
+        assert_eq!(aliases(&entries), ["db"]);
+        assert_eq!(entries[0].hostname, "db.internal");
+        assert_eq!(entries[0].user, "root");
+    }
+
+    #[test]
+    fn ssh_patterns_are_skipped_but_their_neighbours_kept() {
+        let dir = TempDir::new("ssh-patterns");
+        let entries = parse(
+            &dir,
+            "Host web1 *.corp web2 !bad db?\n  User ops\nHost *\n  User nobody\n",
+        );
+        assert_eq!(aliases(&entries), ["web1", "web2"]);
+        assert!(entries.iter().all(|e| e.user == "ops"));
+    }
+
+    #[test]
+    fn ssh_match_blocks_apply_to_no_listed_host() {
+        let dir = TempDir::new("ssh-match");
+        let entries = parse(&dir, "Host a\n  User x\nMatch host a\n  User z\n");
+        assert_eq!(entries[0].user, "x");
+    }
+
+    #[test]
+    fn the_first_block_for_an_ssh_alias_wins() {
+        let dir = TempDir::new("ssh-duplicate");
+        let entries = parse(
+            &dir,
+            "Host a\n  HostName first\nHost a\n  HostName second\n",
+        );
+        assert_eq!(aliases(&entries), ["a"]);
+        assert_eq!(entries[0].hostname, "first");
+    }
+
+    #[test]
+    fn ssh_ports_out_of_range_are_ignored() {
+        let dir = TempDir::new("ssh-port");
+        let entries = parse(&dir, "Host a\n  Port 70000\nHost b\n  Port ssh\n");
+        assert_eq!(entries[0].port, None);
+        assert_eq!(entries[1].port, None);
+        assert_eq!(entries[0].detail(), "");
+    }
+
+    #[test]
+    fn ssh_includes_resolve_relative_to_the_ssh_directory_in_glob_order() {
+        let dir = TempDir::new("ssh-include");
+        dir.write("conf.d/b", "Host two\n");
+        dir.write("conf.d/a", "Host one\n  HostName one.example\n");
+        let entries = parse(&dir, "Include conf.d/*\nHost main\n");
+        assert_eq!(aliases(&entries), ["one", "two", "main"]);
+        assert_eq!(entries[0].hostname, "one.example");
+    }
+
+    #[test]
+    fn ssh_includes_accept_absolute_paths() {
+        let dir = TempDir::new("ssh-include-absolute");
+        let other = dir.write("elsewhere/hosts", "Host far\n");
+        let entries = parse(&dir, &format!("Include {}\n", other.display()));
+        assert_eq!(aliases(&entries), ["far"]);
+    }
+
+    #[test]
+    fn an_ssh_config_that_includes_itself_stops() {
+        let dir = TempDir::new("ssh-include-loop");
+        let entries = parse(&dir, "Host a\nInclude config\nHost b\n");
+        assert_eq!(aliases(&entries), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_missing_ssh_config_lists_nothing() {
+        let dir = TempDir::new("ssh-missing");
+        let mut out = Vec::new();
+        read_ssh_file(
+            &dir.0.join("config"),
+            &dir.0,
+            &mut out,
+            &mut HashSet::new(),
+            0,
+        );
+        assert!(out.is_empty());
     }
 }
