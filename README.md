@@ -104,6 +104,14 @@ cargo test --locked
 
 The executable is in `target/release/`. On macOS, `./make-app.sh` builds `target/btopi.app`. To create a native release package, run `python3 packaging/package.py <rust-target>` with Python 3.8 or newer (`py -3` on Windows). Pass `--skip-build` to package an executable already built with `cargo build --release --target <rust-target>`. Run the packaging script with `--help` to see the available targets. Packages go to `target/packages/`.
 
+For the macOS DMG, use Python 3.10 or newer and install the packaging dependency in a virtual environment.
+
+```sh
+python3 -m venv target/dmg-venv
+target/dmg-venv/bin/python -m pip install -r packaging/macos-requirements.txt
+target/dmg-venv/bin/python packaging/package.py aarch64-apple-darwin
+```
+
 ## Contributing and releases
 
 Bug reports and pull requests are welcome. Include your operating system and whether the issue affects a local or SSH session. Remove private connection details before sharing logs or configuration. Run `cargo fmt --all --check` and `cargo test --locked` before opening a pull request.

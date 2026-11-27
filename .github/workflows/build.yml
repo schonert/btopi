@@ -58,6 +58,12 @@ jobs:
         run: cargo fmt --all --check
       - name: Test
         run: cargo test --locked --release --target "$BUILD_TARGET"
+      - name: Install macOS packaging dependencies
+        if: runner.os == 'macOS'
+        run: |
+          python -m venv "$RUNNER_TEMP/btopi-dmg-venv"
+          "$RUNNER_TEMP/btopi-dmg-venv/bin/python" -m pip install -r packaging/macos-requirements.txt
+          echo "$RUNNER_TEMP/btopi-dmg-venv/bin" >> "$GITHUB_PATH"
       - name: Package
         run: python packaging/package.py "$BUILD_TARGET"
       - name: Upload package

@@ -46,17 +46,7 @@ def main():
             **os.environ, "CARGO_TARGET_DIR": str(target_dir),
         })
         download = output / f"{name}.dmg"
-        with tempfile.TemporaryDirectory() as temp:
-            staging = Path(temp)
-            staging.chmod(0o755)
-            subprocess.run([
-                "ditto", str(target_dir / target / "btopi.app"), str(staging / "btopi.app"),
-            ], check=True)
-            (staging / "Applications").symlink_to("/Applications", target_is_directory=True)
-            subprocess.run([
-                "hdiutil", "create", "-ov", "-volname", "btopi", "-fs", "HFS+",
-                "-format", "UDZO", "-srcfolder", str(staging), str(download),
-            ], check=True)
+        build_macos_dmg(target_dir / target / "btopi.app", download)
     else:
         if not args.skip_build:
             subprocess.run(["cargo", "build", "--locked", "--release", "--target", target], check=True)
@@ -69,6 +59,50 @@ def main():
             build_deb(release / "btopi", download, package, platform)
 
     print(download)
+
+
+def build_macos_dmg(app, download):
+    try:
+        from dmgbuild import build_dmg
+    except ModuleNotFoundError as error:
+        if error.name != "dmgbuild":
+            raise
+        raise SystemExit(
+            "Install macOS packaging dependencies with "
+            "python3 -m pip install -r packaging/macos-requirements.txt"
+        ) from error
+
+    artwork = ROOT / "assets/btopi-dmg-background.png"
+    width, height = 768, 512
+    with tempfile.TemporaryDirectory(dir=download.parent) as temp:
+        work = Path(temp)
+        standard = work / "background.png"
+        retina = work / "background@2x.png"
+        background = work / "background.tiff"
+        subprocess.run([
+            "sips", "-z", str(height), str(width), str(artwork), "--out", str(standard),
+        ], check=True)
+        subprocess.run([
+            "sips", "-s", "dpiWidth", "144", "-s", "dpiHeight", "144",
+            str(artwork), "--out", str(retina),
+        ], check=True)
+        subprocess.run([
+            "tiffutil", "-cathidpicheck", str(standard), str(retina), "-out", str(background),
+        ], check=True)
+
+        image = work / download.name
+        build_dmg(str(image), "btopi", settings={
+            "format": "UDZO",
+            "files": [str(app)],
+            "symlinks": {"Applications": "/Applications"},
+            "background": str(background),
+            "window_rect": ((100, 100), (width, height)),
+            "icon_size": 128,
+            "text_size": 14,
+            # The glow and arrow are centered near y=457 in the 2x artwork.
+            "icon_locations": {app.name: (205, 229), "Applications": (563, 229)},
+        })
+        image.replace(download)
 
 
 def build_deb(binary, download, package, platform):
