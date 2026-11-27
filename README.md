@@ -10,34 +10,23 @@ btopi is a lightweight desktop app for [btop](https://github.com/aristocratos/bt
 
 ## Install
 
-Download the archive for your system from [GitHub Releases](https://github.com/schonert/btopi/releases).
+Download the package for your system from [GitHub Releases](https://github.com/schonert/btopi/releases).
 
-| Platform | Archive | Getting started |
+| Platform | Download | Getting started |
 | --- | --- | --- |
-| macOS (Apple silicon) | `btopi-macos-arm64.zip` | Unzip and move `btopi.app` to Applications. |
-| Ubuntu 24.04 (x86-64) | `btopi-linux-x86_64.tar.gz` | Extract the archive and run `./btopi` from the extracted directory. Requires an X11 or Wayland desktop. |
-| Windows (x86-64) | `btopi-windows-x86_64.zip` | Extract the archive and open `btopi.exe`. Enable the [OpenSSH Client](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) for remote tabs. |
+| macOS (Apple silicon) | `btopi-macos-arm64.dmg` | Open the disk image and drag btopi into Applications. |
+| Ubuntu 24.04 (x86-64) | `btopi-linux-x86_64.deb` | Install with `sudo apt install ./btopi-linux-x86_64.deb`, then launch btopi from your applications menu or run `btopi`. Requires an X11 or Wayland desktop. |
+| Windows (x86-64) | `btopi-windows-x86_64.exe` | Open the executable directly. Enable the [OpenSSH Client](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) for remote tabs. |
 
-Releases include `SHA256SUMS.txt` for download verification. Windows executables are distributed without an Authenticode signature, so Windows may show a security prompt on first launch.
+Releases include `SHA256SUMS.txt` for download verification, along with the project license and third-party notices. Windows executables are distributed without an Authenticode signature, so Windows may show a security prompt on first launch.
 
 ### macOS first launch
 
 The macOS bundle is signed ad hoc. Gatekeeper may show **“btopi” Not Opened** because the release lacks Apple notarization.
 
-1. Download the ZIP from the project’s GitHub release. Run `shasum -a 256 btopi-macos-arm64.zip` from the download folder and compare the result with the `btopi-macos-arm64.zip` entry in `SHA256SUMS.txt` from that same release.
-2. Unzip the archive, move `btopi.app` to Applications, and open it. If Gatekeeper blocks it, click **Done**.
+1. Run `shasum -a 256 btopi-macos-arm64.dmg` from the download folder and compare the result with the `btopi-macos-arm64.dmg` entry in `SHA256SUMS.txt` from the same release.
+2. Open the disk image, drag btopi into Applications, and open it from there. If Gatekeeper blocks it, click **Done**.
 3. Go to **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** for btopi. Confirm when prompted. If the button has disappeared, try opening btopi again to bring it back. [Apple’s instructions](https://support.apple.com/en-us/102445)
-
-### Linux desktop launcher
-
-On Linux, you can add btopi to your desktop applications menu from the extracted directory. Ensure `~/.local/bin` is on your desktop session’s `PATH`.
-
-```sh
-data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
-install -Dm755 btopi "$HOME/.local/bin/btopi"
-install -Dm644 btopi.svg "$data_dir/icons/hicolor/scalable/apps/btopi.svg"
-install -Dm644 btopi.desktop "$data_dir/applications/btopi.desktop"
-```
 
 ## Open a tab
 
@@ -102,7 +91,7 @@ Install [Rust via rustup](https://rustup.rs/) and a native toolchain. CI uses Ru
 - **Linux (Debian/Ubuntu).** Install the system build dependencies.
 
   ```sh
-  sudo apt-get install build-essential pkg-config libwayland-dev libxkbcommon-dev \
+  sudo apt-get install build-essential dpkg-dev pkg-config libwayland-dev libxkbcommon-dev \
     libx11-dev libx11-xcb-dev libxcb1-dev libegl1-mesa-dev
   ```
 
@@ -113,7 +102,7 @@ cargo build --locked --release
 cargo test --locked
 ```
 
-The executable is in `target/release/`. On macOS, `./make-app.sh` builds `target/btopi.app`. To produce a release archive, run `python3 packaging/package.py <rust-target>` with Python 3.8 or newer (`py -3` on Windows). Pass `--skip-build` to package an executable already built with `cargo build --release --target <rust-target>`. Run the packaging script with `--help` to see the available targets. Archives go to `target/packages/`.
+The executable is in `target/release/`. On macOS, `./make-app.sh` builds `target/btopi.app`. To create a native release package, run `python3 packaging/package.py <rust-target>` with Python 3.8 or newer (`py -3` on Windows). Pass `--skip-build` to package an executable already built with `cargo build --release --target <rust-target>`. Run the packaging script with `--help` to see the available targets. Packages go to `target/packages/`.
 
 ## Contributing and releases
 
@@ -126,7 +115,7 @@ cargo install --locked cargo-about --version 0.9.3 --features cli
 cargo about generate --locked --fail --output-file THIRD-PARTY-LICENSES.txt packaging/licenses.hbs
 ```
 
-The [build workflow](.github/workflows/build.yml) tests and packages the three download targets. After all three builds pass on a push to `main`, GitHub Actions reads the version from `Cargo.toml`, tags the built commit (for example, `v0.1.0`), and publishes the archives and their SHA-256 checksums. Each version is published once. Pushes with the same version still run the builds. Bump `version` in `Cargo.toml` and update `Cargo.lock` when preparing the next release.
+The [build workflow](.github/workflows/build.yml) tests and packages the three download targets. After all three builds pass on a push to `main`, GitHub Actions reads the version from `Cargo.toml`, tags the built commit (for example, `v0.1.1`), and publishes the packages and their SHA-256 checksums. Each version is published once. Pushes with the same version still run the builds. Bump `version` in `Cargo.toml` and update `Cargo.lock` when preparing the next release.
 
 ## License and disclaimer
 

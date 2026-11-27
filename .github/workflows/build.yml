@@ -26,15 +26,15 @@ jobs:
           - runner: macos-15
             platform: macos-arm64
             target: aarch64-apple-darwin
-            extension: zip
+            extension: dmg
           - runner: ubuntu-24.04
             platform: linux-x86_64
             target: x86_64-unknown-linux-gnu
-            extension: tar.gz
+            extension: deb
           - runner: windows-2025
             platform: windows-x86_64
             target: x86_64-pc-windows-msvc
-            extension: zip
+            extension: exe
     env:
       BUILD_TARGET: ${{ matrix.target }}
     defaults:
@@ -50,7 +50,7 @@ jobs:
           ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           sudo apt-get "${ubuntu_sources[@]}" -o Acquire::Retries=3 update
           sudo apt-get "${ubuntu_sources[@]}" -o Acquire::Retries=3 install -y \
-            pkg-config libwayland-dev libxkbcommon-dev libx11-dev libx11-xcb-dev libxcb1-dev libegl1-mesa-dev
+            dpkg-dev pkg-config libwayland-dev libxkbcommon-dev libx11-dev libx11-xcb-dev libxcb1-dev libegl1-mesa-dev
       - name: Install Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target "$BUILD_TARGET"
       - name: Check formatting
@@ -122,7 +122,9 @@ jobs:
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          packages=(btopi-macos-arm64.zip btopi-linux-x86_64.tar.gz btopi-windows-x86_64.zip)
+          cp ../LICENSE LICENSE.txt
+          cp ../THIRD-PARTY-LICENSES.txt .
+          packages=(btopi-macos-arm64.dmg btopi-linux-x86_64.deb btopi-windows-x86_64.exe LICENSE.txt THIRD-PARTY-LICENSES.txt)
           sha256sum "${packages[@]}" > SHA256SUMS.txt
           args=(--target "$GITHUB_SHA" --generate-notes)
           if [[ "${TAG%%+*}" == *-* ]]; then
