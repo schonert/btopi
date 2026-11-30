@@ -4,6 +4,7 @@
 
 mod config;
 mod input;
+mod ownership;
 mod session;
 mod termview;
 
@@ -60,6 +61,9 @@ const TAB_NUMBER_KEYS: [egui::Key; 9] = [
 ];
 
 fn main() -> eframe::Result<()> {
+    #[cfg(unix)]
+    ownership::run_if_session_owner();
+
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icons/btopi-256.png"))
         .expect("embedded btopi icon must be a valid PNG");
     let viewport = egui::ViewportBuilder::default()
@@ -739,6 +743,10 @@ fn position_window_controls(ctx: &egui::Context, frame: &eframe::Frame) -> f32 {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self) {
+        self.sessions.clear();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.first_pass(&ctx);

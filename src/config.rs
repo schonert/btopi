@@ -176,7 +176,10 @@ impl Host {
         if self.login_shell {
             // ssh joins these with spaces and hands the result to the remote
             // shell, so the inner command is quoted as one word.
-            let inner = shell_words::join(c.iter().map(String::as_str));
+            let inner = format!(
+                "exec -- {}",
+                shell_words::join(c.iter().map(String::as_str))
+            );
             return vec![
                 "exec".into(),
                 "\"${SHELL:-/bin/sh}\"".into(),
@@ -197,10 +200,14 @@ impl Host {
         let c = self.btop_argv();
         #[cfg(not(windows))]
         if self.login_shell {
+            // Replace the login shell so the PTY child is the command itself.
             return vec![
                 user_shell(),
                 "-lc".into(),
-                shell_words::join(c.iter().map(String::as_str)),
+                format!(
+                    "exec -- {}",
+                    shell_words::join(c.iter().map(String::as_str))
+                ),
             ];
         }
         c
@@ -751,7 +758,14 @@ mod tests {
         // The login shell then splits the inner command once more.
         assert_eq!(
             shell_words::split(&words[3]).unwrap(),
-            ["/opt/my btop/btop", "--config", "a; rm -rf ~", "$HOME/x"]
+            [
+                "exec",
+                "--",
+                "/opt/my btop/btop",
+                "--config",
+                "a; rm -rf ~",
+                "$HOME/x"
+            ]
         );
     }
 
@@ -779,7 +793,7 @@ mod tests {
             [
                 user_shell(),
                 "-lc".into(),
-                "'/opt/my btop/btop' -p 1 --force-utf".into()
+                "exec -- '/opt/my btop/btop' -p 1 --force-utf".into()
             ]
         );
     }
