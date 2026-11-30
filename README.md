@@ -112,6 +112,10 @@ target/dmg-venv/bin/python -m pip install -r packaging/macos-requirements.txt
 target/dmg-venv/bin/python packaging/package.py aarch64-apple-darwin
 ```
 
+### Update your local macOS installation
+
+Quit btopi and run `./update-local` from your checkout with Python 3 available. The command builds your current working tree, including uncommitted changes, and replaces `/Applications/btopi.app` after the build succeeds. Reopen btopi to use the updated build. For a bundle in another directory, run `./update-local --applications-dir ~/Applications` with the directory that contains it.
+
 ## Contributing and releases
 
 Bug reports and pull requests are welcome. Include your operating system and whether the issue affects a local or SSH session. Remove private connection details before sharing logs or configuration. Run `cargo fmt --all --check` and `cargo test --locked` before opening a pull request.

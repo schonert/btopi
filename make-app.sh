@@ -33,7 +33,7 @@ if [ ! -x "$binary" ]; then
     exit 1
 fi
 
-APP="$target_dir/btopi.app"
+APP="${BTOPI_APP_OUTPUT_DIR:-$target_dir}/btopi.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$binary" "$APP/Contents/MacOS/btopi"
